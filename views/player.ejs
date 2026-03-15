@@ -1,0 +1,187 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Find Match - TicTacToe</title>
+    <link rel="stylesheet" href="/style.css">
+    <script src="/socket.io/socket.io.js"></script>
+</head>
+<body>
+    <div class="container">
+        <h1>Find Random Match</h1>
+        <div id="waiting-screen">
+            <div class="spinner"></div>
+            <p>Searching for opponent...</p>
+            <p class="queue-info">Waiting in queue...</p>
+            <button onclick="leaveQueue()" class="btn cancel">Cancel</button>
+        </div>
+        <div id="game-screen" style="display: none;">
+            <div class="game-header">
+                <h2>Room: <span id="room-id"></span></h2>
+                <div class="symbol-indicator">You are: <span id="player-symbol"></span></div>
+                <div class="turn-indicator"></div>
+            </div>
+            <div class="board" id="board"></div>
+            <div class="game-controls">
+                <button onclick="requestRematch()" id="rematch-btn" style="display: none;" class="btn">Request Rematch</button>
+                <button onclick="playAgain()" id="play-again-btn" style="display: none;" class="btn">Find New Match</button>
+                <a href="/" class="btn secondary">Back to Menu</a>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        const socket = io();
+        let currentSymbol = null;
+        let gameActive = false;
+        let currentRoom = null;
+        let gameOver = false;
+        let rematchRequested = false;
+
+        // Show waiting screen initially
+        document.getElementById('waiting-screen').style.display = 'block';
+        
+        // Join queue
+        socket.emit('find-random-match');
+
+        socket.on('game-start', (data) => {
+            document.getElementById('waiting-screen').style.display = 'none';
+            document.getElementById('game-screen').style.display = 'block';
+            document.getElementById('room-id').textContent = data.roomId;
+            currentRoom = data.roomId;
+            gameActive = true;
+            gameOver = false;
+            rematchRequested = false;
+            document.getElementById('rematch-btn').style.display = 'none';
+            document.getElementById('play-again-btn').style.display = 'none';
+            resetBoard();
+        });
+
+        socket.on('your-symbol', (symbol) => {
+            currentSymbol = symbol;
+            document.getElementById('player-symbol').textContent = symbol;
+        });
+
+        socket.on('turn-update', (player) => {
+            const turnIndicator = document.querySelector('.turn-indicator');
+            if (player === currentSymbol) {
+                turnIndicator.textContent = 'Your turn';
+                turnIndicator.className = 'turn-indicator your-turn';
+            } else {
+                turnIndicator.textContent = "Opponent's turn";
+                turnIndicator.className = 'turn-indicator';
+            }
+        });
+
+        socket.on('move-made', (data) => {
+            updateBoard(data.board);
+        });
+
+        socket.on('game-over', (data) => {
+            gameActive = false;
+            gameOver = true;
+            
+            // Show the appropriate message based on result
+            setTimeout(() => {
+                if (data.isDraw) {
+                    alert("Game Over! It's a draw!");
+                } else {
+                    if (data.winner === currentSymbol) {
+                        alert("🎉 Congratulations! You won! 🎉");
+                    } else {
+                        alert("😢 Game Over! You lost! Better luck next time!");
+                    }
+                }
+                
+                // Show rematch and play again buttons
+                document.getElementById('rematch-btn').style.display = 'inline-block';
+                document.getElementById('play-again-btn').style.display = 'inline-block';
+            }, 100); // Small delay to ensure board is updated
+        });
+
+        socket.on('player-requests-rematch', () => {
+            if (!rematchRequested) {
+                const rematch = confirm("Your opponent wants a rematch! Do you accept?");
+                if (rematch) {
+                    socket.emit('request-rematch', { roomId: currentRoom });
+                }
+            }
+        });
+
+        socket.on('rematch-accepted', (data) => {
+            gameActive = true;
+            gameOver = false;
+            rematchRequested = false;
+            document.getElementById('rematch-btn').style.display = 'none';
+            document.getElementById('play-again-btn').style.display = 'none';
+            resetBoard();
+        });
+
+        socket.on('player-disconnected', (message) => {
+            alert(message);
+            gameActive = false;
+            gameOver = true;
+            document.getElementById('rematch-btn').style.display = 'none';
+            document.getElementById('play-again-btn').style.display = 'inline-block';
+        });
+
+        socket.on('move-error', (message) => {
+            alert(message);
+        });
+
+        socket.on('rematch-error', (message) => {
+            alert(message);
+        });
+
+        function makeMove(index) {
+            if (!gameActive || gameOver) return;
+            socket.emit('make-move', { roomId: currentRoom, index });
+        }
+
+        function resetBoard() {
+            const board = document.getElementById('board');
+            board.innerHTML = '';
+            for (let i = 0; i < 9; i++) {
+                const cell = document.createElement('div');
+                cell.className = 'cell';
+                cell.setAttribute('data-index', i);
+                cell.onclick = () => makeMove(i);
+                board.appendChild(cell);
+            }
+        }
+
+        function updateBoard(board) {
+            const cells = document.querySelectorAll('.cell');
+            cells.forEach((cell, index) => {
+                cell.textContent = board[index] || '';
+            });
+        }
+
+        function leaveQueue() {
+            socket.emit('leave-queue');
+            window.location.href = '/';
+        }
+
+        function requestRematch() {
+            if (!rematchRequested) {
+                rematchRequested = true;
+                socket.emit('request-rematch', { roomId: currentRoom });
+                document.getElementById('rematch-btn').textContent = 'Rematch Requested...';
+                document.getElementById('rematch-btn').disabled = true;
+            }
+        }
+
+        function playAgain() {
+            document.getElementById('rematch-btn').style.display = 'none';
+            document.getElementById('play-again-btn').style.display = 'none';
+            document.getElementById('waiting-screen').style.display = 'block';
+            document.getElementById('game-screen').style.display = 'none';
+            document.getElementById('rematch-btn').textContent = 'Request Rematch';
+            document.getElementById('rematch-btn').disabled = false;
+            rematchRequested = false;
+            socket.emit('find-random-match');
+        }
+    </script>
+</body>
+</html>
